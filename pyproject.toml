@@ -1,0 +1,34 @@
+[project]
+name = "benchcat"
+version = "0.1.0"
+description = "Benchmark and stress test CADC's YouCat"
+readme = "README.md"
+requires-python = ">=3.13"
+
+authors = [
+    {name = "Mohammed A. Chamma"}
+]
+
+dependencies = [
+    "cadctap>=0.10.1",
+    "matplotlib>=3.11.2",
+    "lass @ git+https://github.com/CanDIAPL/lass.git@cd137aeef979b5c2d3bd69af8f99fcfe1a601df8"
+]
+
+[project.scripts]
+benchcat = "benchcat:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "benchcat.py"
+]
+exclude = [
+  "*.json",
+  "*.png",
+  "*.pdf",
+  "*.csv"
+]

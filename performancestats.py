@@ -2,13 +2,50 @@ import re
 import matplotlib.pyplot as plt
 from matplotlib import ticker
 import numpy as np
-from scipy.signal import savgol_filter
+import datetime as dt
+
+def parse_sourceimporter_batch(text, batchlength_s=5*60):
+    import_ptrn = r'\[(.*)\] - (Importing \w*|Done)+'
+    steps_ptrn  = r'\[(.*)\].+\.\.\.(.+)'
+    batchlines = text.split('\n')
+
+    batch_starttime = dt.datetime.fromisoformat(batchlines[1].split(' - ')[0][1:])
+    batch_endtime = dt.datetime.fromisoformat(batchlines[-1].split(' - ')[0][1:])
+    batchtime = (batch_endtime - batch_starttime).seconds
+    batchsize = int(re.findall(r'wrote (\d*) rows', batchlines[3])[0])
+    batchrate = batchsize / batchtime
+    norm_batchtime = 0 if batchsize <= 0 else 50000 * batchtime / (batchsize)
+
+    importtimes = re.findall(import_ptrn, text)
+    steptimes   = re.findall(steps_ptrn, text)
+    # print(importtimes)
+    # print(steptimes)
+    # return importtimes, steptimes
+
+    print(batchtime, batchsize, batchrate, norm_batchtime)
+    return norm_batchtime
 
 def parse_sourceimporter_logs(filename):
+    batchpattern = r'(Importing from 2026(.*?)Done)'
+    batchtimes = []
+    with open(filename, 'r+') as f:
+        text = f.read()
+        batchlength = text.split('\n')[1].split(' minute')[0][-1] # minutes
+
+        batches = re.findall(batchpattern, text, flags=re.S) # batches[0][0] is a batch
+        for batch in batches:
+            batchtimes.append(parse_sourceimporter_batch(batch[0]))
+
+    # exit()
+    time_to_import = 0
     with open(filename, 'r+') as f:
         lines = f.readlines()
         time_to_import = float(lines[-1].split('import: ')[-1].split(' seconds')[0])
-        return time_to_import
+
+    return (
+        time_to_import,
+        batchtimes
+    )
 
 def parse_consumer_logs(filename):
     log_pattern = (
@@ -45,15 +82,21 @@ def parse_consumer_logs(filename):
 # # plt.savefig('timseries.pdf')
 # plt.show()
 
-def milliontest():
-    parse_ts, wrangle_ts, store_ts = parse_consumer_logs('logs/brokerpoll_counts_LASS-may13.log')
+def milliontest(
+    laptoplog='logs/brokerpoll_counts_LASS-may13.log',
+    brokerpollog='logs/brokerpoll_counts_LASS-aug25.log',
+    sourceimporterlog='logs/source-importer-aug25.part2.log'
+):
+    # Laptop log
+    parse_ts, wrangle_ts, store_ts = parse_consumer_logs(laptoplog)
     laptop_means = [ # for alerts in batches of 10
         np.mean(parse_ts),
         np.mean(wrangle_ts),
         np.mean(store_ts)
     ]
 
-    parse_ts, wrangle_ts, store_ts = parse_consumer_logs('logs/brokerpoll_counts_LASS-aug5.log')
+    parse_ts, wrangle_ts, store_ts = parse_consumer_logs(brokerpollog)
+    # parse_ts, wrangle_ts, store_ts = parse_consumer_logs('logs/brokerpoll_counts_LASS-aug5.log')
     # parse_ts, wrangle_ts, store_ts = parse_consumer_logs('logs/prelimtests_brokerpoll_counts_LASS-jul31.log')
     # parse_ts, wrangle_ts, store_ts = parse_consumer_logs('logs/million_brokerpoll_counts_LASS-aug4.log')
     vm_means = [ # for alerts in batches of 10
@@ -62,12 +105,14 @@ def milliontest():
         np.mean(store_ts)
     ]
 
-    vm_alertrate = 10/(2*sum(vm_means)) # alerts/s, assuming sourceimporter takes about the same amount of time
+    time_to_import, batchtimes = parse_sourceimporter_logs(sourceimporterlog) # seconds
+    vm_totalalerts = len(parse_ts)*10
+    vm_alertrate = 1 / ((sum(vm_means)/10) + (time_to_import/vm_totalalerts)) # alerts/s
     vm_dailyrate = vm_alertrate * (60*60*24)  # alerts/day
-    vm_totalalerts = len(parse_ts)*10 + 20 # not sure why 20 alerts are missing lol
 
     laptop_alertrate = 10/(2*sum(laptop_means)) # alerts/s
     laptop_dailyrate = laptop_alertrate * (60*60*24)
+    print(vm_totalalerts, 'total alerts.')
     print(int(vm_alertrate), 'alerts/s on VM')
     print(int(vm_dailyrate), "alerts/day on VM")
     print(int(laptop_alertrate), "alerts/s on laptop")
@@ -75,14 +120,14 @@ def milliontest():
 
     fig, axs = plt.subplot_mosaic(
         """
-        CBD
-        ARD
+        CSSS
+        ABRD
         """,
         figsize=(16,9),
         layout='constrained',
-        width_ratios=[0.4, 0.4, 0.2]
+        width_ratios=[0.3, 0.2, 0.2, 0.3]
     )
-    fig.suptitle(f"Preliminary FASTDB Benchmarking Tests (Broker → Mongo Cache) \n{vm_totalalerts} alerts")
+    fig.suptitle(f"Preliminary FASTDB Benchmarking Tests (Broker → Mongo Cache → Postgres) \n{vm_totalalerts} alerts")
     axs['A'].bar(
         ['Parse Time', 'Wrangle Time', 'Store Time'],
         vm_means,
@@ -122,9 +167,10 @@ def milliontest():
 
     # smooth
     step = 500
-    store_ts_smth = store_ts + [0, 0]
-    wrangle_ts_smth = wrangle_ts + [0, 0]
-    parse_ts_smth = parse_ts + [0, 0]
+    # some missing alerts... add a fudge
+    store_ts_smth = store_ts + [0]*10
+    wrangle_ts_smth = wrangle_ts + [0]*10
+    parse_ts_smth = parse_ts + [0]*10
 
     for crv, c, lbl in zip(
         [parse_ts_smth, wrangle_ts_smth, store_ts_smth],
@@ -142,8 +188,17 @@ def milliontest():
     axs['C'].set_yscale('log')
     axs['C'].set_xlabel("alert batch (10 alerts each)")
     axs['C'].set_ylabel("Time (s)")
-    axs['C'].set_title("Broker → Mongo cache")
+    axs['C'].set_title("Broker → Mongo cache ")
     axs['C'].legend()
+
+    batchtimes = np.array(batchtimes)
+    axs['S'].set_title("Mongo cache → Postgres")
+    axs['S'].set_xlabel("batch # (~50,000 alerts each)")
+    axs['S'].set_ylabel("Ingestion Time (minutes; normalized)")
+    axs['S'].plot(batchtimes[batchtimes>0]/60, marker='o', linestyle='--')
+    axs['S'].plot(15*np.log(range(15+len(batchtimes[batchtimes>0]))), label='log(N)?')
+    axs['S'].plot(2.9*np.array(range(len(batchtimes[batchtimes>0]))), label='N?', c='r')
+    axs['S'].legend()
 
     axs['D'].hist(store_ts, label='VM Store Time', bins=1000)
     print(f"{max(store_ts) = }, {min(store_ts) = }")
@@ -272,5 +327,7 @@ def hundredktest():
     plt.close()
 
 if __name__ == "__main__":
+    # hundredktest()
     milliontest()
-    hundredktest()
+    # parse_sourceimporter_logs('logs/testsimporter.log')
+    # parse_sourceimporter_logs('logs/source-importer-aug25.part2.log')
