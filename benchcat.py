@@ -129,8 +129,15 @@ def log_elapsed(dt, lbl=""):
     log.info(f"{lbl} elapsed: {dt:.5f} seconds")
 
 def plot_bench_data(benchdata, date='', show=False, save=True):
-    plt.plot(benchdata['counts'], benchdata['dt_posts'], label="Time to upload")
-    plt.plot(benchdata['counts'], benchdata['dt_counts'], label="Time to query count")
+    plt.figure(figsize=(10,7))
+    plt.plot(benchdata['counts'], benchdata['dt_posts'], marker='.', label="Time to upload")
+    plt.plot(
+        benchdata['counts'],
+        benchdata['dt_counts'],
+        marker='X',
+        label="Time to query count",
+        zorder=-1
+    )
     plt.legend()
     plt.xlabel("Number of rows")
     plt.title(f"YouCat Table: {TABLE} Batches: {benchdata['batches']} Batchsize: {benchdata['batchsize']}")
@@ -139,15 +146,18 @@ def plot_bench_data(benchdata, date='', show=False, save=True):
     avg_data_rate = mean(benchdata['batchsizes_kb']) / mean(benchdata['dt_posts'])
     avg_row_rate = avg_data_rate / mean(benchdata['avg_rowsizes_kb'])
     plt.text(
-        0.01, 0.7,
+        0.01, 0.85,
         (
+            f"Results ({date}):\n"
             f"Average batch size (kB): {mean(benchdata['batchsizes_kb']):.3f}\n"
             f"Average row size (kB)  : {mean(benchdata['avg_rowsizes_kb']):.3f}\n"
             f"Average upload rate: {avg_data_rate:.3f} kB/s\n"
             f"Average row rate: {avg_row_rate:.1f} rows/s"
         ),
+        weight='bold',
         transform=plt.gca().transAxes
     )
+    plt.grid()
     plt.tight_layout()
     if show: plt.show()
     if save: plt.savefig(f"results/benchresult-{date}.png")
