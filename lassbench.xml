@@ -41,4 +41,26 @@
     <ucd>meta.id;meta.main</ucd>
     <dataType xsi:type="vs:VOTableType" arraysize="128*">char</dataType>
   </column>
+
+  <column>
+    <name>cutoutDifference</name>
+    <description>Difference Image Cutout</description>
+    <ucd>arith;obs.image</ucd>
+    <dataType xsi:type="vs:VOTableType" arraysize="131000*">char</dataType>
+  </column>
+
+  <column>
+    <name>cutoutTemplate</name>
+    <description>Template Image Cutout</description>
+    <ucd>arith;obs.image</ucd>
+    <dataType xsi:type="vs:VOTableType" arraysize="131000*">char</dataType>
+  </column>
+
+  <column>
+    <name>cutoutScience</name>
+    <description>Science Image Cutout</description>
+    <ucd>arith;obs.image</ucd>
+    <dataType xsi:type="vs:VOTableType" arraysize="131000*">char</dataType>
+  </column>
+
 </vosi:table>

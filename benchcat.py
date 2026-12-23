@@ -1,5 +1,6 @@
 import argparse
-import os, sys
+import os
+from pympler import asizeof
 import matplotlib.pyplot as plt
 from statistics import mean
 from cadcutils import net
@@ -15,9 +16,9 @@ import logging
 logging.basicConfig(
     level=logging.INFO,
     format="[%(asctime)s.%(msecs)03d - %(levelname)s ] %(message)s",
-    filename='logs/bench-youcat.log',
+    filename='logs/benchcat.log',
     datefmt='%Y-%m-%d %H:%M:%S',
-    force=True # cadctap does some logging stuff
+    force=True # cadctap does some logging stuff, this silences it
 )
 log = logging.getLogger(__name__)
 
@@ -61,42 +62,65 @@ def get_table_count(table):
     count = int(root.findtext(".//vo:TD", namespaces=ns))
     return count, tf-ti
 
-def postalerts(numalerts=20):
+def postalerts(numalerts=20, date="", redact_cutouts=False):
     log.info(f"Generating {numalerts} alerts...")
     alerts, _ = lass.generate(numalerts=numalerts, verbose=False)
     log.info(f"Generated {numalerts} alerts.")
-    csvbuffer = io.StringIO() # to save writing to disk
+    csvbuffer = io.StringIO() # write the csv in memory to save writing to disk
     csvwriter = csv.writer(csvbuffer)
 
-    tablerows = [['ra', 'dec', 'obs_time', 'diasourceid', 'diaobjectid']]
-    for alert in alerts:
-        tablerows.append([
+    avg_rowsize_kb = 0
+    csvwriter.writerow([
+        'ra',
+        'dec',
+        'obs_time',
+        'diasourceid',
+        'diaobjectid',
+        'cutoutDifference',
+        'cutoutTemplate',
+        'cutoutScience'
+    ])
+    for i, alert in enumerate(alerts):
+        if not redact_cutouts:
+            cutoutDifference = str(alert['cutoutDifference'])
+            cutoutTemplate = str(alert['cutoutTemplate'])
+            cutoutScience = str(alert['cutoutScience'])
+        elif redact_cutouts:
+            cutoutDifference = f"<redacted {asizeof.asizeof(str(alert['cutoutDifference']))} bytes>"
+            cutoutTemplate = f"<redacted {asizeof.asizeof(str(alert['cutoutTemplate']))} bytes>"
+            cutoutScience = f"<redacted {asizeof.asizeof(str(alert['cutoutScience']))} bytes>"
+
+        row = [
             alert['diaSource']['ra'],
             alert['diaSource']['dec'],
-            '2026-11-24T03:12:45.000',
+            date,
             alert['diaSourceId'],
-            alert['diaObject']['diaObjectId']
-        ])
-    csvwriter.writerows(tablerows)
-    avg_rowsize_kb = mean([sys.getsizeof(l) for l in tablerows]) /1024
+            alert['diaObject']['diaObjectId'],
+            cutoutDifference,
+            cutoutTemplate,
+            cutoutScience
+        ]
+        csvwriter.writerow(row)
+        rowsize_kb = asizeof.asizeof(row) / 1024
+        avg_rowsize_kb = (avg_rowsize_kb + rowsize_kb) / 2
+    # csvwriter.writerows(tablerows)
+    # avg_rowsize_kb = mean([asizeof.asizeof(l) for l in tablerows]) / 1024
 
     # bypass client.load so we don't have to write the CSV file to disk before sending
     t_ipost = time.perf_counter()
-    postdata = csvbuffer.getvalue()
-    batchsize_kb = sys.getsizeof(postdata) / 1024
+    batchsize_kb = asizeof.asizeof(csvbuffer.getvalue()) / 1024
     client._tap_client.post(
         (TABLE_LOAD_CAPABILITY_ID, TABLE),
         headers={'Content-Type': "text/csv"},
-        data=postdata
+        data=csvbuffer.getvalue(),
+        timeout=3000 # 50 minutes
     )
+    csvbuffer.close() # free the memory
     t_fpost = time.perf_counter()
     elapsed = t_fpost - t_ipost
-    # print_elapased(t_ipost, t_fpost, f"_tap_client.post ({numalerts} alerts)")
 
-
-    # client.load(TABLE, ['testdata.csv'], fformat='csv')
-    # sys.stdin = csvbuffer.getvalue()
     return elapsed, batchsize_kb, avg_rowsize_kb
+
 
 def print_elapased(ti, tf, lbl=""):
     print(f"{lbl} Elapsed: {tf - ti:.6f} seconds")
@@ -104,37 +128,46 @@ def print_elapased(ti, tf, lbl=""):
 def log_elapsed(dt, lbl=""):
     log.info(f"{lbl} elapsed: {dt:.5f} seconds")
 
-def plot_bench_data(benchdata, date):
+def plot_bench_data(benchdata, date='', show=False, save=True):
     plt.plot(benchdata['counts'], benchdata['dt_posts'], label="Time to upload")
     plt.plot(benchdata['counts'], benchdata['dt_counts'], label="Time to query count")
     plt.legend()
     plt.xlabel("Number of rows")
     plt.title(f"YouCat Table: {TABLE} Batches: {benchdata['batches']} Batchsize: {benchdata['batchsize']}")
     plt.ylabel("Duration (s)")
+
+    avg_data_rate = mean(benchdata['batchsizes_kb']) / mean(benchdata['dt_posts'])
+    avg_row_rate = avg_data_rate / mean(benchdata['avg_rowsizes_kb'])
     plt.text(
-        0.01, 0.2,
+        0.01, 0.7,
         (
             f"Average batch size (kB): {mean(benchdata['batchsizes_kb']):.3f}\n"
-            f"Average row size (kB)  : {mean(benchdata['avg_rowsizes_kb']):.3f}"
+            f"Average row size (kB)  : {mean(benchdata['avg_rowsizes_kb']):.3f}\n"
+            f"Average upload rate: {avg_data_rate:.3f} kB/s\n"
+            f"Average row rate: {avg_row_rate:.1f} rows/s"
         ),
         transform=plt.gca().transAxes
     )
     plt.tight_layout()
-    plt.savefig(f"results/benchresult-{date}.png")
+    if show: plt.show()
+    if save: plt.savefig(f"results/benchresult-{date}.png")
+    log.info(f"Saved figure to results/benchresult-{date}.png")
 
 class RawAndDefaultsHelpFormatter( # ty https://stackoverflow.com/questions/61324536/
     argparse.RawDescriptionHelpFormatter, argparse.ArgumentDefaultsHelpFormatter
 ):
     pass
 
-
+#  /\_/\
+# ( ═｡═ )___
+# |═════════|
 def main():
     parser = argparse.ArgumentParser(
         "benchcat",
         description="""
-▄ ▄▖▖ ▖▄▖▖▖▄▖▄▖▄▖
-▙▘▙▖▛▖▌▌ ▙▌▌ ▌▌▐
-▙▘▙▖▌▝▌▙▖▌▌▙▖▛▌▐
+▄ ▄▖▖ ▖▄▖▖▖▄▖▄▖▄▖   /\\_/\\
+▙▘▙▖▛▖▌▌ ▙▌▌ ▌▌▐   ( ═｡═ )___
+▙▘▙▖▌▝▌▙▖▌▌▙▖▛▌▐   |══════════|
 Benchmark and stress test CADC's YouCat""", # minikwi font
     formatter_class=RawAndDefaultsHelpFormatter
     )
@@ -149,13 +182,35 @@ Benchmark and stress test CADC's YouCat""", # minikwi font
         "-n",
         "--numrows",
         type=int,
-        default=100,
+        default=20,
         help="Number of rows to generate in each batch"
     )
+    parser.add_argument(
+        '--redact-cutouts',
+        action='store_true',
+        help="Redact cutouts to drastically reduce row size."
+    )
+
+    subparsers = parser.add_subparsers(dest='plot')
+    plot_parser = subparsers.add_parser("plot", help="(Re-)Plot benchmarking results from a JSON file and quit")
+    plot_parser.add_argument(
+        "resultsjson",
+        type=str,
+        help="Path to JSON benchmark results file"
+    )
     args = parser.parse_args()
+    # print(args)
+    if not os.path.isdir('logs'):
+        os.mkdir('logs')
+
+    if args.plot:
+        with open(args.resultsjson) as file:
+            date = args.resultsjson.split('benchdata-')[1].split('.')[0]
+            benchdata = json.load(file)
+            plot_bench_data(benchdata, date)
+        exit()
 
     batchsize, batches = args.numrows, args.batches
-    # batchsize, batches = 100, 5
     total_rows = batchsize*batches
     date = str(datetime.datetime.now().replace(microsecond=0)).replace(" ", "_")
     log.info(f"Posting {total_rows} rows in {batches} batches of {batchsize} to {TABLE} on youcat")
@@ -170,10 +225,14 @@ Benchmark and stress test CADC's YouCat""", # minikwi font
         'avg_rowsizes_kb': []
     }
     for i in range(batches):
-        dt_post, batchsize_kb, avg_rowsize_kb = postalerts(numalerts=batchsize)
+        dt_post, batchsize_kb, avg_rowsize_kb = postalerts(
+            numalerts=batchsize,
+            date=date,
+            redact_cutouts=args.redact_cutouts
+        )
         log_elapsed(
             dt_post,
-            f"Posting (_tap_client.post) {batchsize} alerts ({batchsize_kb=:.3f} {avg_rowsize_kb=:.3f})"
+            f"Batch {i+1}/{batches}: Posting (_tap_client.post) {batchsize} alerts ({batchsize_kb=:.3f} {avg_rowsize_kb=:.3f})"
         )
         count, dt_count = get_table_count(TABLE)
         log_elapsed(dt_count, "Count query")
@@ -185,7 +244,11 @@ Benchmark and stress test CADC's YouCat""", # minikwi font
         ):
             benchdata[l].append(dat)
 
+    if not os.path.isdir('results'):
+        os.mkdir("results")
+
     with open(f"results/benchdata-{date}.json", "w") as file:
         json.dump(benchdata, file, indent=2)
+        log.info(f"Saved data to {file.name}")
 
     plot_bench_data(benchdata, date)

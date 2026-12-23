@@ -12,7 +12,8 @@ authors = [
 dependencies = [
     "cadctap>=0.10.1",
     "matplotlib>=3.11.2",
-    "lass @ git+https://github.com/CanDIAPL/lass.git@cd137aeef979b5c2d3bd69af8f99fcfe1a601df8"
+    "lass @ git+https://github.com/CanDIAPL/lass.git@cd137aeef979b5c2d3bd69af8f99fcfe1a601df8",
+    "pympler>=1.1",
 ]
 
 [project.scripts]
@@ -32,3 +33,6 @@ exclude = [
   "*.pdf",
   "*.csv"
 ]
+
+[tool.hatch.metadata]
+allow-direct-references = true # won't work on pypi
