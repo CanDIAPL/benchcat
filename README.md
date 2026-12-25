@@ -1,4 +1,4 @@
-Utilities and tools for benchmarking CADC's YouCat database
+Utilities and tools for benchmarking CADC's [youcat](https://ws-uv.canfar.net/youcat/) database
 
 ```
 usage: benchcat [-h] [-b BATCHES] [-n NUMROWS] [--redact-cutouts] {plot} ...
@@ -31,15 +31,23 @@ pip install . # or `uv pip install .`
 
 ## Usage examples
 
-Benchcat requires authentication to push to CADC's youcat. After installing the `cadctap` package (`pip install cadctap`) use the `cadc-get-cert` tool to authenticate.
+### Setup
 
-Once authenticated, running: 
+Benchcat requires authentication to push to CADC's youcat. After installing the `cadctap` package (e.g. `pip install cadctap`) use the `cadc-get-cert` tool to authenticate.
+
+Once authenticated, the benchmark table can be created on youcat with 
+
+```bash
+$ cadc-tap create CanDIAPL.benchcat benchcat.xml
+```
+
+Now, running: 
 
 ```bash
 $ benchcat
 ```
 
-starts a benchmark run and posts 100 simulated rows in batches of 20 to the `CanDIAPL.lassbench` table on youcat, saves a figure in `results/` as well as benchmarking data in a JSON file. 
+starts a benchmark run and posts 100 simulated rows in batches of 20 to the `CanDIAPL.benchcat` table on youcat, saves a figure in `results/` as well as benchmarking data in a JSON file. 
 
 `benchcat` will also create and log the run in `logs/benchat.log`.
 
@@ -54,4 +62,4 @@ $ benchcat -n 50000 -b 20 --redact-cutouts # push 1 million rows with redacted m
 
 ## Schema
 
-Please see [`lassbench.xml`](lassbench.xml) for the schema definition of the `CanDIAPL.lassbench` table.
+Please see [`benchcat.xml`](benchcat.xml) for the schema definition of the `CanDIAPL.benchcat` table.

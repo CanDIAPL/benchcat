@@ -28,7 +28,7 @@ log.addHandler(terminal_handler) # Log to terminal as well
 
 
 CERT = os.path.expanduser('~/.ssl/cadcproxy.pem')
-TABLE = 'CanDIAPL.lassbench'
+TABLE = 'CanDIAPL.benchcat'
 GROUP = 'ivo://cadc.nrc.ca/gms?CanDIAPL-YouCat-RW'
 
 client = CadcTapClient(
@@ -36,7 +36,7 @@ client = CadcTapClient(
     resource_id='ivo://cadc.nrc.ca/youcat'
 )
 
-# create_table(TABLE, 'lassbench.xml')
+# create_table(TABLE, 'benchcat.xml')
 def create_table(table, xmlschemafile):
     client.create_table(table, xmlschemafile)
     client.set_permissions(
@@ -154,7 +154,7 @@ def plot_bench_data(benchdata, date='', show=False, save=True):
             f"Results ({date}):\n"
             f"Average batch size (kb): {mean(benchdata['batchsizes_kb']):.3f}\n"
             f"Average row size (kb)  : {mean(benchdata['avg_rowsizes_kb']):.3f}\n"
-            f"Average upload rate: {avg_data_rate:.3f} kB/s\n"
+            f"Average upload rate: {avg_data_rate:.3f} kb/s\n"
             f"Average row rate: {avg_row_rate:.1f} rows/s"
         ),
         size='large',
